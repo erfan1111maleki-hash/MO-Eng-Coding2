@@ -1,0 +1,51 @@
+name: Build MO Eng Coding from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'MO-Eng-Coding-2.6.7-GitHub-Build-Fix.zip'
+      - '.github/workflows/build-from-zip.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: ''
+
+      - name: Extract project ZIP automatically
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'MO-Eng-Coding-2.6.7-GitHub-Build-Fix.zip'
+          if (!(Test-Path $zip)) { throw "Project ZIP not found: $zip" }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'mo-project') -Force
+          $package = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'mo-project') -Filter package.json -Recurse | Select-Object -First 1
+          if (!$package) { throw 'package.json was not found inside the ZIP.' }
+          "PROJECT_DIR=$($package.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm install
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Build Windows installer and portable EXE
+        shell: pwsh
+        run: npm run dist
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Upload Windows builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: MO-Eng-Coding-Windows
+          path: ${{ env.PROJECT_DIR }}/dist/*
+          if-no-files-found: error
